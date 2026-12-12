@@ -179,6 +179,43 @@ pub fn find(name: &str) -> Option<&'static ToolDef> {
     all_tools().find(|t| t.name == name)
 }
 
+/// Gemini-compatible declarations. Every input schema is normalized from
+/// the same ToolDef used by the ordinary MCP list.
+pub fn list_gemini() -> Result<Vec<J>, String> {
+    let mut listed = list();
+    for tool in &mut listed {
+        let original = tool.get("inputSchema").cloned().unwrap_or_else(|| json!({"type":"object","properties":{}}));
+        let mut clean = super::gemini_schema::sanitize_schema(&original)?;
+        let props = clean.get_mut("properties").and_then(J::as_object_mut);
+        if let Some(props) = props {
+            if props.is_empty() {
+                props.insert("__mobile_studio_no_args".into(), json!({
+                    "type":"string",
+                    "description":"Internal compatibility placeholder. Do not provide a value."
+                }));
+                let desc = tool.get("description").and_then(J::as_str).unwrap_or("").to_owned();
+                tool["description"] = json!(format!("{desc} This tool takes no arguments; ignore the internal placeholder property."));
+            }
+        }
+        tool["inputSchema"] = clean;
+    }
+    Ok(listed)
+}
+
+/// Restores the exact JSON value shape expected by the original MCP tool.
+pub fn restore_gemini_args(name: &str, args: J) -> Result<J, String> {
+    let Some(def) = find(name) else { return Ok(args) };
+    let props: J = serde_json::from_str(&def.props.replace("PATH", PATH))
+        .map_err(|e| format!("could not rebuild original schema for {name}: {e}"))?;
+    let mut original = json!({"type":"object","properties":props});
+    if !def.required.is_empty() {
+        original["required"] = json!(def.required);
+    }
+    let mut restored = super::gemini_schema::restore_value(&args, &original)?;
+    super::gemini_schema::strip_no_args_placeholder(&mut restored);
+    Ok(restored)
+}
+
 /// The `tools/list` entries.
 pub fn list() -> Vec<J> {
     all_tools()

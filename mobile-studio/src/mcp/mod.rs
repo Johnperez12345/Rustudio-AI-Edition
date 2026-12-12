@@ -23,6 +23,7 @@
 //! polled each frame until done.
 
 pub mod bridge;
+pub mod gemini_schema;
 pub mod eclipse;
 mod exec;
 mod exec_extra;

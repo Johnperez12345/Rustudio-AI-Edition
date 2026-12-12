@@ -238,6 +238,53 @@ export async function deleteTunnel(key: string): Promise<boolean> {
   return memoryStore.delete(key);
 }
 
+const oauthGlobal = globalThis as typeof globalThis & {
+  __mobileStudioOAuthStore?: Map<string, unknown>;
+};
+const oauthMemoryStore = oauthGlobal.__mobileStudioOAuthStore ?? new Map<string, unknown>();
+oauthGlobal.__mobileStudioOAuthStore = oauthMemoryStore;
+
+export async function setOAuthRecord(key: string, value: unknown, ttlSeconds: number): Promise<void> {
+  if (isUsingUpstash()) {
+    await upstashCommand(["SETEX", `rustudio:oauth:${key}`, ttlSeconds, JSON.stringify(value)]);
+    return;
+  }
+  oauthMemoryStore.set(key, { value, expiresAt: Date.now() + ttlSeconds * 1000 });
+}
+
+export async function getOAuthRecord<T = any>(key: string): Promise<T | null> {
+  if (isUsingUpstash()) {
+    const raw = await upstashCommand<string | null>(["GET", `rustudio:oauth:${key}`]);
+    if (!raw) return null;
+    try { return JSON.parse(raw) as T; } catch { return null; }
+  }
+  const entry = oauthMemoryStore.get(key) as { value: T; expiresAt: number } | undefined;
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) { oauthMemoryStore.delete(key); return null; }
+  return entry.value;
+}
+
+export async function consumeOAuthRecord<T = any>(key: string): Promise<T | null> {
+  if (isUsingUpstash()) {
+    const raw = await upstashCommand<string | null>(["GETDEL", `rustudio:oauth:${key}`]);
+    if (!raw) return null;
+    try { return JSON.parse(raw) as T; } catch { return null; }
+  }
+  const entry = oauthMemoryStore.get(key) as { value: T; expiresAt: number } | undefined;
+  if (!entry) return null;
+  oauthMemoryStore.delete(key);
+  if (Date.now() > entry.expiresAt) return null;
+  return entry.value;
+}
+
+export async function deleteOAuthRecord(key: string): Promise<void> {
+  if (isUsingUpstash()) {
+    await upstashCommand(["DEL", `rustudio:oauth:${key}`]);
+    return;
+  }
+  oauthMemoryStore.delete(key);
+}
+
 export function setCorsHeaders(res: VercelResponse): void {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");

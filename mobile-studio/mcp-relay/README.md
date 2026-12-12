@@ -52,6 +52,29 @@ Push your repository containing the `mcp-relay/` folder to GitHub (public or pri
 - **SSRF protection:** `tunnelUrl` must be `https://`, contain no embedded credentials, and cannot target `localhost`, `.local`, `.internal`, or private/link-local/reserved IPv4 & IPv6 ranges.
 - **Offline handling:** Unregistered or expired keys return HTTP `503` with a clear message instructing the user to toggle MCP ON in Mobile Studio.
 
+## Gemini Connected Apps OAuth 2.0
+
+The Gemini Connected Apps endpoint supports OAuth 2.0 Dynamic Client Registration (RFC 7591), so Gemini can register its own client automatically. Users only need to paste the MCP URL; no manual Client ID, Client Secret, Authorization URL, or Token URL is required in Gemini's Additional settings.
+
+The relay exposes:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/oauth/register` | Dynamic OAuth client registration with validated Google redirect URIs. |
+| `GET/POST` | `/api/oauth/authorize` | Consent page; user enters the Mobile Studio Connect Code and approves access. |
+| `POST` | `/api/oauth/token` | Authorization-code exchange and refresh-token rotation. |
+| `GET` | `/.well-known/oauth-authorization-server` | OAuth metadata, including the dynamic registration endpoint. |
+| `GET` | `/.well-known/oauth-protected-resource` | MCP protected-resource metadata. |
+| `POST/GET/DELETE` | `/api/mcp/oauth` | OAuth-protected Streamable HTTP MCP endpoint. |
+
+Gemini Connected Apps server URL:
+
+- `https://<your-domain>/api/mcp/oauth?schema=gemini`
+
+Dynamic clients are stored in the relay's TTL-backed store. Confidential clients use generated client secrets; public clients are accepted only with PKCE S256. Authorization redirects are restricted to Google's HTTPS OAuth redirect hosts. Access tokens expire after one hour and refresh tokens rotate with a 180-day maximum lifetime.
+
+The authorization page only accepts Google's HTTPS OAuth redirect hosts and requires a valid, online Mobile Studio Connect Code plus explicit user approval. The MCP relay terminates the OAuth bearer token and forwards only the device's own tunnel credential upstream.
+
 ## Local Typecheck
 
 ```bash

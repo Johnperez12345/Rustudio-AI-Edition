@@ -1,4 +1,6 @@
 # Rebuild after release-signing secrets are configured.
+# Also build OAuth connector changes before the Gemini release is tested.
+# Re-run Android build after correcting Gemini guide UI compile issue.
 name: Mobile Studio Android APK
 
 on:

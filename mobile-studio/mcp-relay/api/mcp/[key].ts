@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { getTunnel, setCorsHeaders, validateKey } from "../../lib/store";
+import { baseUrl, resolveAccessToken } from "../../lib/oauth";
 
 export const config = {
   api: {
@@ -94,17 +95,37 @@ export default async function handler(
   }
 
   const rawKey = Array.isArray(req.query.key) ? req.query.key[0] : req.query.key;
-  const keyCheck = validateKey(rawKey);
-  if (!keyCheck.ok) {
-    res.status(400).json({
-      jsonrpc: "2.0",
-      id: null,
-      error: {
-        code: -32602,
-        message: `Invalid MCP key: ${keyCheck.error}`,
-      },
-    });
-    return;
+  const isOAuthEndpoint = rawKey === "oauth";
+  let tunnelKey = "";
+  if (isOAuthEndpoint) {
+    const authHeader = getHeaderValue(req.headers.authorization) || "";
+    const bearer = authHeader.match(/^Bearer\s+(.+)$/i)?.[1] || "";
+    const access = await resolveAccessToken(bearer);
+    if (!access) {
+      const metadataUrl = `${baseUrl(req)}/.well-known/oauth-protected-resource`;
+      res.setHeader("WWW-Authenticate", `Bearer resource_metadata="${metadataUrl}", scope="mcp:tools"`);
+      res.status(401).json({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32000, message: "OAuth access token required. Authorize Gemini through Mobile Studio first." },
+      });
+      return;
+    }
+    tunnelKey = access.tunnelKey;
+  } else {
+    const keyCheck = validateKey(rawKey);
+    if (!keyCheck.ok) {
+      res.status(400).json({
+        jsonrpc: "2.0",
+        id: null,
+        error: {
+          code: -32602,
+          message: `Invalid MCP key: ${keyCheck.error}`,
+        },
+      });
+      return;
+    }
+    tunnelKey = keyCheck.key;
   }
 
   const rawBody = await readRawBody(req);
@@ -132,7 +153,7 @@ export default async function handler(
 
   let record;
   try {
-    record = await getTunnel(keyCheck.key);
+    record = await getTunnel(tunnelKey);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Relay store error.";
     res.status(500).json({
@@ -178,10 +199,12 @@ export default async function handler(
   }
 
   const incomingAuth = getHeaderValue(req.headers.authorization);
-  if (incomingAuth) {
-    upstreamHeaders.set("authorization", incomingAuth);
-  } else if (record.token) {
+  // OAuth bearer tokens terminate at the relay; never forward them to the phone tunnel.
+  // The tunnel's own local token remains the upstream credential.
+  if (record.token && (isOAuthEndpoint || !incomingAuth)) {
     upstreamHeaders.set("authorization", `Bearer ${record.token}`);
+  } else if (incomingAuth && !isOAuthEndpoint) {
+    upstreamHeaders.set("authorization", incomingAuth);
   }
 
   const targetUrl = buildUpstreamUrl(record.tunnelUrl, req);

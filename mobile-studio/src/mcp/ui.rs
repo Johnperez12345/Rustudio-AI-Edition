@@ -841,28 +841,42 @@ impl Editor {
                     });
                 }
                 ClientGuide::Gemini => {
-                    egui::Frame::new()
-                        .fill(alpha_tint(t.warning, 22))
-                        .stroke(Stroke::new(1.0, alpha_tint(t.warning, 110)))
-                        .corner_radius(CornerRadius::same(8))
-                        .inner_margin(Margin::same(14))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                status_pill(ui, "UNDER MAINTENANCE", alpha_tint(t.warning, 48), t.warning);
-                                ui.label(RichText::new("Gemini connector").strong().color(t.text));
+                    let relay_base = self.mcp.settings.relay_url.trim_end_matches('/');
+                    // Gemini uses a single MCP URL; OAuth discovery is handled by the relay.
+                    let gemini_url = format!("{}/api/mcp/oauth?schema=gemini", relay_base);
+                    ui.label(
+                        RichText::new("Gemini OAuth 2.0 settings")
+                            .size(13.0)
+                            .strong()
+                            .color(t.text),
+                    );
+                    ui.label(
+                        RichText::new("Only the MCP server URL is required. OAuth registration and authorization are handled automatically.")
+                            .small()
+                            .color(t.text_muted),
+                    );
+                    ui.add_space(8.0);
+
+                    sub_box_frame(t).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("MCP server URL").size(12.5).strong().color(t.text));
+                                ui.label(RichText::new("Gemini OAuth 2.0 • Automatic authentication").small().color(t.text_dim));
                             });
-                            ui.add_space(8.0);
-                            ui.label(
-                                RichText::new("Gemini integration is temporarily disabled while we repair tool discovery and command execution. The connector may appear connected but fail to pass requests to Mobile Studio reliably.")
-                                    .color(t.text),
-                            );
-                            ui.add_space(6.0);
-                            ui.label(
-                                RichText::new("Please use Claude, ChatGPT, Grok, Mistral, or a compatible MCP client for now. Your existing Gemini custom app does not need to be deleted; wait for the next Mobile Studio update before reconnecting.")
-                                    .small()
-                                    .color(t.text_muted),
-                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                copy_button(ui, t, "gemini_url", "Copy MCP URL", &gemini_url, true);
+                            });
                         });
+                        ui.add_space(5.0);
+                        ui.label(RichText::new(&gemini_url).monospace().size(11.0).color(t.text));
+                    });
+
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("In Gemini Connected Apps, set the name to \"Gemini OAuth 2.0 settings\" and paste only this MCP server URL. Do not fill in Additional settings. Gemini should discover OAuth automatically and open Mobile Studio's approval page, where you enter your device Connect Code.")
+                            .small()
+                            .color(t.text_muted),
+                    );
                 }
                 ClientGuide::Grok => {
                     ui.label(
